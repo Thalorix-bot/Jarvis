@@ -1,0 +1,43 @@
+// Serverless proxy for the Anthropic API.
+//
+// The app's AI calls POST here (api/ai). This function attaches your secret
+// API key — which lives only in the server's environment, never in the browser —
+// and forwards the request to Anthropic, then returns the response unchanged.
+//
+// Works as-is on Vercel (Node serverless functions). For Netlify/Cloudflare the
+// logic is identical; only the handler signature differs (see README).
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") {
+    res.status(405).json({ error: "Method not allowed" });
+    return;
+  }
+
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    res.status(500).json({ error: "Server is missing ANTHROPIC_API_KEY" });
+    return;
+  }
+
+  try {
+    // Vercel auto-parses JSON bodies; fall back to raw if needed.
+    const body = typeof req.body === "string" ? req.body : JSON.stringify(req.body || {});
+
+    const upstream = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body,
+    });
+
+    const text = await upstream.text();
+    res.status(upstream.status);
+    res.setHeader("content-type", "application/json");
+    res.send(text);
+  } catch (e) {
+    res.status(502).json({ error: "Upstream request failed" });
+  }
+}
